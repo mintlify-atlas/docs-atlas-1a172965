@@ -1,0 +1,97 @@
+---
+title: "Mitigate CVE-2026-31431: blacklist and patch guide"
+description: "How to block the algif_aead attack surface immediately and verify protection while waiting for a patched kernel to reach your distribution."
+---
+
+There are two mitigation approaches for CVE-2026-31431. The temporary module-blacklist workaround gives you immediate protection without a reboot. The permanent fix requires upgrading to a patched kernel and a subsequent reboot. Apply the blacklist now, then schedule the kernel upgrade at your next maintenance window.
+
+## Immediate mitigation — blacklist algif_aead
+
+The fastest protection is to prevent the `algif_aead` kernel module from loading:
+
+```bash
+sudo tee /etc/modprobe.d/disable-algif-aead.conf <<<'install algif_aead /bin/false'
+sudo rmmod algif_aead 2>/dev/null
+```
+
+The first command writes a modprobe config that maps the module install hook to `/bin/false`, so any future attempt to load `algif_aead` — whether by the kernel or a userspace tool — is silently refused. The second command unloads the module if it is currently loaded; the `2>/dev/null` suppresses the error message if the module was never loaded in the first place.
+
+<Note>
+  If `rmmod` fails with "Module algif_aead is in use", a running application is holding a reference. Identify it with `lsmod | grep algif_aead` and stop the application before retrying.
+</Note>
+
+## Verify the mitigation
+
+After applying the blacklist, run the detector to confirm the precondition is no longer met:
+
+```bash
+python3 test_cve_2026_31431.py
+```
+
+If the AF_ALG socket family is completely unavailable, you will see:
+
+```text
+[+] Precondition not met (AF_ALG socket family unavailable (Protocol not supported)). NOT vulnerable.
+```
+
+If the module can be bound but the algorithm cannot be instantiated, you will see:
+
+```text
+[+] Precondition not met ('authencesn(hmac(sha256),cbc(aes))' cannot be instantiated (No such file or directory)). NOT vulnerable.
+```
+
+Either output confirms protection. In both cases the detector exits with code 0.
+
+## Permanent fix — patched kernel
+
+The upstream fix reverts the in-place AEAD operations in `algif_aead` to out-of-place, allocating a separate destination scatterlist so that page-cache pages are never used as writable output buffers. Fixes have landed on the **6.12**, **6.17**, and **6.18** stable lines. Update your kernel through your distribution's normal channel:
+
+<CodeGroup>
+
+```bash Ubuntu/Debian
+sudo apt update && sudo apt upgrade linux-image-generic
+sudo reboot
+```
+
+```bash RHEL/Amazon Linux
+sudo dnf upgrade kernel
+sudo reboot
+```
+
+```bash SUSE
+sudo zypper update kernel-default
+sudo reboot
+```
+
+</CodeGroup>
+
+After rebooting into the patched kernel, run the detector again. You should see exit code 0 with "Page cache intact." in the output.
+
+## Remove the workaround after patching
+
+Once you are running a patched kernel, you can remove the modprobe blacklist — `algif_aead` is safe to load again:
+
+```bash
+sudo rm /etc/modprobe.d/disable-algif-aead.conf
+```
+
+No reboot is required to remove the blacklist file.
+
+## Defense in depth
+
+Even after patching, consider these additional hardening measures:
+
+- **Container runtimes**: most container runtimes already restrict `AF_ALG` by default — verify that your seccomp profile blocks `AF_ALG` socket creation for untrusted workloads, so a vulnerable kernel in your environment cannot be reached from inside a container.
+
+<Tip>
+  Consider blocking `algif_aead` in your CIS benchmark or hardening baseline even after patching, as a defense-in-depth measure.
+</Tip>
+
+<CardGroup cols={2}>
+  <Card title="Run the detector" icon="magnifying-glass" href="/detector">
+    Confirm whether your kernel exposes the write primitive before and after mitigation
+  </Card>
+  <Card title="References" icon="book-open" href="/references">
+    CVE entry, upstream fix, and further reading on algif_aead and AF_ALG
+  </Card>
+</CardGroup>

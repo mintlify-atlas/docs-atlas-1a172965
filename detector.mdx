@@ -1,0 +1,84 @@
+---
+title: "Detect CVE-2026-31431 vulnerability on your kernel"
+description: "Run test_cve_2026_31431.py to safely check if your Linux kernel is vulnerable — operates only on user-owned temp files, never touches system binaries."
+---
+
+The detector performs a non-destructive check for CVE-2026-31431 ("Copy Fail"). It creates a 4 KiB sentinel file in a temporary directory, uses the AF_ALG socket interface to attempt the page-cache scratch-write, then reads the file back to see whether the marker bytes landed. It never opens `/etc/passwd`, `/usr/bin/su`, or any other system file — only the sentinel it created.
+
+## Run the detector
+
+```bash
+python3 test_cve_2026_31431.py
+```
+
+**Vulnerable kernel:**
+
+```text
+[*] CVE-2026-31431 detector  kernel=6.12.0-26-generic  arch=x86_64
+[+] AF_ALG + 'authencesn(hmac(sha256),cbc(aes))' loadable - precondition met.
+[!] VULNERABLE to CVE-2026-31431.
+[!]   Marker b'PWND' (AAD seqno_lo) landed in the spliced page-cache page at offset 24.
+[!]   Surrounding bytes: 000000005057 4e44000000  (b'\x00\x00\x00\x00PWND\x00\x00\x00\x00')
+[!] Apply the upstream fix or block algif_aead immediately.
+```
+
+**Not vulnerable kernel:**
+
+```text
+[*] CVE-2026-31431 detector  kernel=6.18.1-1-default  arch=x86_64
+[+] Page cache intact. NOT vulnerable on this kernel.
+```
+
+## Exit codes
+
+| Exit code | Meaning | Action |
+|-----------|---------|--------|
+| 0 | Not vulnerable or precondition not met | No action needed |
+| 2 | Vulnerable | Apply mitigation immediately |
+| 1 | Test error | Check kernel AF_ALG support and re-run |
+
+## How the detector works
+
+The detector goes through five steps each time you run it:
+
+<Steps>
+  <Step title="Check prerequisites">
+    Confirms that AF_ALG is available and that `authencesn(hmac(sha256),cbc(aes))` can be instantiated from an unprivileged process. If either check fails, the script exits 0 — the attack vector is not reachable on this system.
+  </Step>
+  <Step title="Create a sentinel file">
+    Writes a 4 KiB sentinel file with known contents (`COPYFAIL-SENTINEL-UNCORRUPTED!!` repeated) in a temp directory, then reads it back once to populate the kernel's page cache.
+  </Step>
+  <Step title="Splice the page into an AF_ALG op">
+    Sends 8 bytes of AAD inline via `sendmsg`+`cmsg`, with `seqno_lo` set to the marker `PWND`. Then calls `os.splice()` to move 32 bytes of the sentinel's page-cache page into the AF_ALG op socket, placing the cached page directly in the AEAD destination scatterlist.
+  </Step>
+  <Step title="Drive the decryption">
+    Calls `recv()` to drive the AEAD operation. The auth check fails with `EBADMSG` because the ciphertext and tag are zeroed — but on a vulnerable kernel the scratch write fires before or independently of the verify step, overwriting bytes in the cached page.
+  </Step>
+  <Step title="Check for the marker">
+    Re-reads the sentinel file through the page cache (not disk). If the marker `PWND` appears at any offset where it was not present before, the kernel is vulnerable.
+  </Step>
+</Steps>
+
+## Output classes
+
+| Output line | Meaning | Exit code |
+|-------------|---------|-----------|
+| `Precondition not met` | AF_ALG or `authencesn` is unavailable. The page-cache attack vector is not reachable via this path. | 0 |
+| `VULNERABLE to CVE-2026-31431` | The marker `PWND` landed in the spliced page-cache page. The 4-byte scratch write is confirmed. | 2 |
+| `Page cache MODIFIED via in-place AEAD splice path` | The page was written to but the marker did not land at the expected position. The underlying bug is still present — treat this as vulnerable. | 2 |
+| `Page cache intact` | No bytes in the sentinel changed. The kernel is patched. | 0 |
+
+## Safety guarantees
+
+<Tip>
+  The detector never touches `/usr/bin/su`, `/etc/passwd`, or any other file outside the temp directory it creates. That directory — and the sentinel file inside it — is removed on exit, whether the run succeeds or fails.
+</Tip>
+
+<CardGroup cols={2}>
+  <Card title="Reproduce the LPE" icon="terminal" href="/exploit">
+    Use exploit_cve_2026_31431.py to corrupt /etc/passwd's page cache and escalate to root in a test environment.
+  </Card>
+  <Card title="Apply mitigations" icon="shield-check" href="/mitigation">
+    Patch your kernel or block the algif_aead module to eliminate this attack vector.
+  </Card>
+</CardGroup>

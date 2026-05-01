@@ -1,0 +1,60 @@
+{
+  "projectType": "general",
+  "projectName": "CVE-2026-31431 (Copy Fail) Toolkit",
+  "projectDescription": "Detector and proof-of-concept local privilege escalation toolkit for the Linux algif_aead page-cache scratch-write vulnerability (CVE-2026-31431).",
+  "theme": "aspen",
+  "primaryColor": "#1c1c1c",
+  "lightColor": "#040404",
+  "darkColor": null,
+  "navigation": {
+    "groups": [
+      {
+        "group": "Overview",
+        "pages": [
+          "introduction",
+          "vulnerability-summary"
+        ]
+      },
+      {
+        "group": "Usage",
+        "pages": [
+          "detector",
+          "exploit",
+          "cleanup"
+        ]
+      },
+      {
+        "group": "Technical Details",
+        "pages": [
+          "how-it-works",
+          "affected-systems"
+        ]
+      },
+      {
+        "group": "Mitigation",
+        "pages": [
+          "mitigation",
+          "references"
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Non-destructive vulnerability detector (test_cve_2026_31431.py) that operates only on user-owned temp files",
+    "Local privilege escalation PoC (exploit_cve_2026_31431.py) that flips UID to 0 via page-cache corruption",
+    "Pure Python 3.10+ stdlib — no external dependencies required",
+    "4-byte arbitrary page-cache write primitive via algif_aead authencesn splice path",
+    "Auto-cleanup via POSIX_FADV_DONTNEED to revert page-cache corruption in dry-run mode",
+    "Detailed exit codes for automated vulnerability scanning pipelines"
+  ],
+  "publicApiSurface": [
+    "python3 test_cve_2026_31431.py — detector (exit 0=safe, 2=vulnerable, 1=error)",
+    "python3 exploit_cve_2026_31431.py — LPE dry-run (patches page cache, prints next steps, auto-evicts)",
+    "python3 exploit_cve_2026_31431.py --shell — LPE with root shell via exec su",
+    "write4(target_path, file_offset, four_bytes) — core 4-byte page-cache write primitive",
+    "find_uid_field(path, username) — locates UID byte offset in /etc/passwd",
+    "authenc_keyblob(authkey, enckey) — constructs authencesn key blob for AF_ALG socket",
+    "precheck() — validates AF_ALG and authencesn algorithm availability",
+    "attempt_trigger(target_path) — executes the splice-based page-cache corruption test"
+  ]
+}

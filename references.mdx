@@ -1,0 +1,46 @@
+---
+title: "CVE-2026-31431 references, advisories, and further reading"
+description: "Links to the CVE entry, Xint disclosure blog post, upstream kernel fix, and related Linux AF_ALG and algif_aead documentation for CVE-2026-31431."
+---
+
+The key references for CVE-2026-31431 are the [Xint disclosure writeup](https://xint.io/blog/copy-fail-linux-distributions), which provides the full technical details and affected distribution list; the CVE entry; and the upstream kernel commit that introduced the underlying bug in 2017. Together these give you everything you need to understand the vulnerability, assess your exposure, and track the fix status across distributions.
+
+## Primary references
+
+- **CVE entry**: CVE-2026-31431
+- **Xint disclosure writeup**: [Xint: Copy Fail — Linux distributions](https://xint.io/blog/copy-fail-linux-distributions) — the original disclosure with full technical details, timeline, and affected distros
+- **Upstream commit that introduced the bug**: commit `72548b093ee3` — introduced in-place AEAD operations in 2017, setting `req->dst = req->src` for performance and first exposing page-cache pages to AEAD output writes
+
+## Toolkit
+
+- [rootsecdev/cve_2026_31431](https://github.com/rootsecdev/cve_2026_31431) — the detector and PoC scripts referenced throughout this documentation
+
+## Related kernel documentation
+
+- **AF_ALG** (Linux kernel crypto API userspace interface) — the socket-based interface that exposes kernel cryptographic algorithms to userspace. Available in the Linux kernel documentation under `Documentation/crypto/userspace-if.rst`
+- **authencesn** — the combined AEAD algorithm used in ESP (IPsec) with sequence number extension; the `seqno_lo` scratch write that drives the CVE-2026-31431 primitive lives here. Relevant kernel source: `crypto/authencesn.c`
+- **splice() system call** — used to zero-copy data between file descriptors without passing through userspace; understanding how page-cache pages end up in AEAD scatterlists requires understanding how `splice()` maps them directly into the kernel's I/O path
+
+## Affected distributions — security advisories
+
+Check the following channels for distribution-specific patches and advisories:
+
+| Distribution | Advisory channel |
+|---|---|
+| Ubuntu | Ubuntu Security Notices (USN) at ubuntu.com/security/notices |
+| RHEL | Red Hat Security Advisories at access.redhat.com/security/updates |
+| Amazon Linux | Amazon Linux Security Center at alas.aws.amazon.com |
+| SUSE | SUSE Security Advisories at suse.com/support/security |
+
+## Disclosure
+
+Disclosed 2026-04-29. Discovered and reported by the Xint security research team.
+
+<CardGroup cols={2}>
+  <Card title="Apply mitigations" icon="shield-check" href="/mitigation">
+    Block the algif_aead attack surface immediately and verify protection
+  </Card>
+  <Card title="Vulnerability summary" icon="circle-exclamation" href="/vulnerability-summary">
+    Technical deep-dive into the root cause, primitive, and affected kernel range
+  </Card>
+</CardGroup>

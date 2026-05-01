@@ -1,0 +1,107 @@
+---
+title: "Linux kernel versions and distros affected by CVE-2026-31431"
+description: "Which Linux kernel versions, distributions, and configurations are vulnerable to CVE-2026-31431, and what prerequisites the exploit requires."
+---
+
+CVE-2026-31431 affects any kernel carrying commit `72548b093ee3`, which introduced in-place AEAD execution in the `algif_aead` implementation in 2017, without the upstream revert that restores out-of-place operation. Confirmed affected distributions include Ubuntu 24.04 LTS, Amazon Linux 2023, RHEL 14.3, and SUSE 16. Because the underlying in-place AEAD path predates the confirmed disclosure range, earlier kernels that carry commit `72548b093ee3` should be treated as potentially affected until tested directly.
+
+## Kernel version range
+
+The vulnerability was introduced when `algif_aead` was changed to run AEAD operations in-place (`req->src == req->dst`), which allowed spliced page-cache pages to appear in writable destination scatterlists.
+
+| Boundary | Details |
+| --- | --- |
+| **Introduced** | Commit `72548b093ee3`, merged ~2017 into the in-place AEAD path |
+| **Fixed** | Upstream revert restores out-of-place AEAD, keeping page-cache pages out of writable scatterlists. Fixes confirmed on the 6.12, 6.17, and 6.18 stable lines. |
+
+<Note>
+The detector (`test_cve_2026_31431.py`) checks the running kernel directly using the actual bug trigger, rather than relying on version checks alone. The `kernel_in_affected_line()` function below is an advisory hint only — it does not gate the vulnerability check.
+</Note>
+
+```python
+def kernel_in_affected_line() -> bool:
+    rel = os.uname().release.split("-")[0]
+    parts = rel.split(".")
+    try:
+        major, minor = int(parts[0]), int(parts[1])
+    except (ValueError, IndexError):
+        return False
+    return (major, minor) >= (6, 12)
+```
+
+This function returns `True` if the kernel version is in the 6.12+ range where the disclosed fixes landed. A `False` result means the kernel predates that range — it does not mean the system is safe. Always run the live detector to confirm.
+
+## Confirmed affected distributions
+
+The following distributions were confirmed vulnerable in the disclosure:
+
+| Distribution | Version | Notes |
+| --- | --- | --- |
+| Ubuntu | 24.04 LTS | Confirmed in disclosure |
+| Amazon Linux | 2023 | Confirmed in disclosure |
+| RHEL | 14.3 | Confirmed in disclosure |
+| SUSE | 16 | Confirmed in disclosure |
+
+<Warning>
+The underlying primitive predates this distribution range. Any distribution shipping a kernel with commit `72548b093ee3` and without the upstream revert may be affected, even if it is not listed here. Use the detector to verify.
+</Warning>
+
+## Prerequisites for exploitation
+
+All of the following conditions must be true for the default exploit technique to succeed:
+
+- **AF_ALG socket family must be available** — check `/proc/crypto` for `authencesn` and verify that `socket(AF_ALG, SOCK_SEQPACKET, 0)` does not return `EAFNOSUPPORT`.
+- **`authencesn(hmac(sha256),cbc(aes))` must be loadable** — the algorithm is typically available as a kernel module. If the module is blacklisted via `/etc/modprobe.d/`, the exploit cannot proceed.
+- **The running user must have a 4-digit UID (1000–9999)** — the default technique overwrites exactly 4 bytes to replace the UID field with `0000`. UIDs shorter or longer than 4 digits require a different write strategy.
+- **No NSS caching daemon masking `/etc/passwd` reads** — if `nscd`, `sssd`, or `systemd-userdbd` is running and has cached the user's entry, `getpwnam()` may return the real UID from cache rather than reading the corrupted page-cache copy.
+- **Kernel `splice()` into AF_ALG sockets must be supported** — the splice path must not be blocked by a seccomp filter, LSM policy (SELinux, AppArmor), or other kernel-level restriction.
+
+## Checking your system
+
+The `precheck()` function from `test_cve_2026_31431.py` validates each precondition in order and returns the first failure, or `None` if all preconditions are met:
+
+```python
+def precheck() -> str | None:
+    if not os.path.exists("/proc/crypto"):
+        return "/proc/crypto missing"
+    try:
+        socket.socket(AF_ALG, socket.SOCK_SEQPACKET, 0).close()
+    except OSError as e:
+        return f"AF_ALG socket family unavailable ({e.strerror})"
+    try:
+        s = socket.socket(AF_ALG, socket.SOCK_SEQPACKET, 0)
+        s.bind(("aead", ALG_NAME))
+        s.close()
+    except OSError as e:
+        return f"{ALG_NAME!r} cannot be instantiated ({e.strerror})"
+    return None
+```
+
+- **Returns `None`** — all preconditions are met; the vulnerable code path is reachable. Proceed with the live trigger test.
+- **Returns a string** — describes the first failed condition. The system is not reachable via this attack vector in its current configuration, though the underlying kernel code may still be present.
+
+Run the full detector to confirm whether the scratch-write actually lands:
+
+```bash
+python3 test_cve_2026_31431.py
+```
+
+Exit codes: `0` = not vulnerable, `1` = test error, `2` = vulnerable.
+
+## Not affected
+
+The following configurations are not vulnerable to CVE-2026-31431:
+
+- **Kernels with the upstream revert applied** — out-of-place AEAD keeps page-cache pages out of writable scatterlists. The scratch-write has no target.
+- **Systems with `algif_aead` blacklisted** via `/etc/modprobe.d/` — the algorithm cannot be instantiated, so `precheck()` returns an error before the exploit can proceed.
+- **Systems where AF_ALG is disabled or not compiled in** — `socket(AF_ALG, ...)` fails immediately with `EAFNOSUPPORT`.
+- **Containers where the AF_ALG socket family is blocked by the container runtime** — many container runtimes drop or deny `AF_ALG` by default via seccomp profiles, making the socket unavailable to container workloads.
+
+<CardGroup cols={2}>
+  <Card title="Detector" icon="magnifying-glass" href="/detector">
+    How to run test_cve_2026_31431.py and interpret its output.
+  </Card>
+  <Card title="Mitigation" icon="shield-check" href="/mitigation">
+    How to patch, block the attack surface, or detect exploitation attempts.
+  </Card>
+</CardGroup>

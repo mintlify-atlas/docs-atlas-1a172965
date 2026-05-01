@@ -1,0 +1,88 @@
+---
+title: "Revert CVE-2026-31431 page-cache corruption after testing"
+description: "How to evict the corrupted /etc/passwd page-cache entry and restore normal UID-to-name resolution after running the CVE-2026-31431 exploit."
+---
+
+The `exploit_cve_2026_31431.py` exploit only modifies the kernel's page-cache copy of `/etc/passwd` — the on-disk file is never written to. However, while the corruption is live, any process that resolves the affected UID to a name will see `root` or return an error. Tools like `ls`, `scp`, and file managers rely on these lookups, so you should revert as soon as you finish testing.
+
+<Note>
+  The dry-run mode (without `--shell`) auto-evicts the corrupted page on exit via `POSIX_FADV_DONTNEED`. No manual cleanup is needed after a dry run.
+</Note>
+
+## After a dry run (no --shell)
+
+The script automatically requests page-cache eviction before it exits. The UID-to-name mapping is restored immediately without any manual steps. You will see this line at the end of the output:
+
+```text
+[i] /etc/passwd page cache evicted (POSIX_FADV_DONTNEED). UID->name lookups restored.
+```
+
+No further action is needed.
+
+## After --shell (root shell obtained)
+
+When you use `--shell`, the exploit exec's `su` and does not evict the page before doing so. The corruption persists until you clear it manually. Use one of the following methods.
+
+**Method 1 — From an unprivileged shell (request page-cache eviction)**
+
+Any user can advise the kernel to drop a cached page for a file they can read. Save this as a script or run it directly:
+
+```python cleanup-unprivileged.py
+import os
+fd = os.open('/etc/passwd', os.O_RDONLY)
+os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+os.close(fd)
+```
+
+Or as a one-liner:
+
+```bash
+python3 -c "import os; fd=os.open('/etc/passwd', os.O_RDONLY); \
+            os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED); os.close(fd)"
+```
+
+**Method 2 — From the root shell (drop all caches)**
+
+From the root shell you obtained, write `3` to `drop_caches` to flush all page-cache, dentry, and inode caches system-wide:
+
+```bash
+echo 3 > /proc/sys/vm/drop_caches
+```
+
+**Method 3 — Reboot**
+
+A system reboot unconditionally clears all page-cache state. This is the safest fallback if neither of the above methods is available.
+
+## Verifying the revert
+
+After evicting the page, confirm that UID-to-name resolution has returned to normal:
+
+```bash
+python3 -c "import pwd; print(pwd.getpwnam('alice').pw_uid)"
+# Should print the original UID, e.g. 1001
+```
+
+Or read `/etc/passwd` directly — the on-disk file was never touched, so it always shows the correct data:
+
+```bash
+grep '^alice:' /etc/passwd
+```
+
+## Why the on-disk file is safe
+
+The `write4()` primitive in `exploit_cve_2026_31431.py` splices the file's page-cache page into the AF_ALG destination scatterlist and triggers the scratch write entirely in memory. The kernel never writes the corrupted page back to disk. Evicting the page causes the next read to reload the unchanged on-disk content.
+
+If you are running `nscd`, `sssd`, or another NSS caching daemon, flush that cache too after evicting the page — otherwise UID lookups may still return stale data from the daemon's in-process cache even though the kernel page is clean.
+
+<Tip>
+  Running the detector (`test_cve_2026_31431.py`) does not require cleanup — it operates on a temp file it removes on exit.
+</Tip>
+
+<CardGroup cols={2}>
+  <Card title="Detect CVE-2026-31431" icon="magnifying-glass" href="/detector">
+    Run test_cve_2026_31431.py to safely confirm whether your kernel is vulnerable before testing.
+  </Card>
+  <Card title="Apply mitigations" icon="shield-check" href="/mitigation">
+    Patch your kernel or block the algif_aead module to eliminate this attack vector permanently.
+  </Card>
+</CardGroup>

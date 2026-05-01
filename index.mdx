@@ -1,133 +1,77 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
-icon: 'star'
+title: "CVE-2026-31431 Copy Fail: Linux LPE detection toolkit"
+description: "Detector and proof-of-concept LPE for the Copy Fail Linux kernel privilege escalation — abuses algif_aead page-cache scratch-write to escalate to root."
 ---
 
-## Setting up
+The CVE-2026-31431 toolkit provides two Python scripts for assessing exposure to the "Copy Fail" Linux kernel local privilege escalation (LPE) vulnerability. The vulnerability abuses a 4-byte in-place scratch-write in the `algif_aead` / `authencesn` code path to corrupt page-cache copies of world-readable files such as `/etc/passwd`, enabling unprivileged users to escalate to root without modifying any on-disk data.
 
-Get your documentation site up and running in minutes.
+<Warning>
+  Use only on hosts you own or are explicitly authorized to assess. Running the exploit on unauthorized systems is illegal in most jurisdictions.
+</Warning>
 
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Vulnerability summary" icon="triangle-exclamation" href="/vulnerability-summary">
+    Understand the root cause: in-place AEAD, splice, and page-cache corruption
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Run the detector" icon="magnifying-glass" href="/detector">
+    Safely check whether your kernel is vulnerable — no system files touched
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Run the exploit" icon="terminal" href="/exploit">
+    Reproduce the LPE: flip a UID in /etc/passwd's page cache and get a root shell
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="Apply mitigations" icon="shield-check" href="/mitigation">
+    Block the attack surface immediately while waiting for a patched kernel
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## Quick start
 
-Everything you need to create world-class documentation.
+<Steps>
+  <Step title="Clone the repository">
+    ```bash
+    git clone https://github.com/rootsecdev/cve_2026_31431.git
+    cd cve_2026_31431
+    ```
+  </Step>
+  <Step title="Run the detector">
+    Check whether your kernel is affected. The detector is non-destructive and only touches files it creates itself.
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+    ```bash
+    python3 test_cve_2026_31431.py
+    ```
 
-## Make your content agent ready
+    Exit codes: `0` = not vulnerable, `2` = vulnerable, `1` = test error.
+  </Step>
+  <Step title="Apply mitigation if vulnerable">
+    If the detector reports exit code `2`, block the `algif_aead` module immediately:
 
-Make your docs work for humans and AI agents alike.
+    ```bash
+    sudo tee /etc/modprobe.d/disable-algif-aead.conf <<<'install algif_aead /bin/false'
+    sudo rmmod algif_aead 2>/dev/null
+    ```
+  </Step>
+  <Step title="Reproduce with the PoC (authorized testing only)">
+    On a test system you control, verify the full LPE chain:
 
-<Columns cols={2}>
-  <Card
-    title="Prompt component"
-    icon="robot"
-    href="/agent-ready/prompt"
-  >
-    Embed shareable AI prompts readers can copy or open in Cursor.
-  </Card>
-  <Card
-    title="Visibility"
-    icon="eye"
-    href="/agent-ready/visibility"
-  >
-    Show different content to humans and agents reading your docs.
-  </Card>
-  <Card
-    title="Contextual menu"
-    icon="bolt"
-    href="/agent-ready/contextual"
-  >
-    Give readers one-click access to Claude, ChatGPT, Cursor, and more.
-  </Card>
-  <Card
-    title="AI coding tools"
-    icon="wand-magic-sparkles"
-    href="/ai-tools/claude-code"
-  >
-    Set up Claude Code, Cursor, or Windsurf with Mintlify's skill.
-  </Card>
-</Columns>
+    ```bash
+    python3 exploit_cve_2026_31431.py --shell
+    ```
+  </Step>
+</Steps>
 
-## Need inspiration?
+## What's in the toolkit
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+<CardGroup cols={2}>
+  <Card title="How it works" icon="microscope" href="/how-it-works">
+    Deep dive into the write4 primitive, AF_ALG splice path, and PAM interaction
+  </Card>
+  <Card title="Affected systems" icon="server" href="/affected-systems">
+    Kernel versions, distros confirmed vulnerable, and version range details
+  </Card>
+  <Card title="Cleanup and revert" icon="rotate-left" href="/cleanup">
+    How to evict the corrupted page cache and restore normal UID resolution
+  </Card>
+  <Card title="References" icon="book-open" href="/references">
+    CVE entry, disclosure writeup, and upstream fix details
+  </Card>
+</CardGroup>

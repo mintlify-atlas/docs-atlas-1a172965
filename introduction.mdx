@@ -1,0 +1,55 @@
+---
+title: "CVE-2026-31431 Copy Fail toolkit: overview and usage"
+description: "Overview of the Copy Fail LPE toolkit — two pure-Python scripts to detect and reproduce the algif_aead page-cache scratch-write privilege escalation."
+---
+
+This toolkit gives you two pure Python 3.10+ scripts — `test_cve_2026_31431.py` for detection and `exploit_cve_2026_31431.py` for local privilege escalation — to assess exposure to CVE-2026-31431 ("Copy Fail"). Both scripts use only the Python standard library: no external packages, no compiled extensions, no build step required.
+
+<Note>
+  Use only on hosts you own or are explicitly authorized to assess.
+</Note>
+
+## What this toolkit does
+
+Both scripts target the same underlying write primitive. The detector confirms vulnerability safely; the exploit demonstrates the full LPE chain.
+
+<CardGroup cols={2}>
+  <Card title="Detector" icon="magnifying-glass" href="/detector">
+    `test_cve_2026_31431.py` — non-destructive check that confirms whether your kernel exposes the write primitive, using only files it creates itself in a temporary directory.
+  </Card>
+  <Card title="LPE exploit" icon="terminal" href="/exploit">
+    `exploit_cve_2026_31431.py` — flips the running user's UID to `0` in `/etc/passwd`'s page cache, then invokes `su` for an interactive root shell.
+  </Card>
+</CardGroup>
+
+## Authorization and responsible use
+
+CVE-2026-31431 is a real local privilege escalation technique that gives an unprivileged process a root shell on affected kernels. Use of this toolkit is restricted to systems you own or have explicit written authorization to test.
+
+<Warning>
+  Running the exploit on systems you do not own or are not authorized to test is illegal in most jurisdictions and may constitute unauthorized computer access under laws such as the Computer Fraud and Abuse Act (US), the Computer Misuse Act (UK), and equivalent statutes elsewhere.
+</Warning>
+
+Both scripts are provided for defensive research and authorized penetration testing. You are responsible for ensuring your use complies with applicable law and any agreements governing the target system.
+
+## Files
+
+| File | Type | Purpose |
+|------|------|---------|
+| `test_cve_2026_31431.py` | Detector | Non-destructive; operates on a sentinel file in a temp dir; never touches system binaries |
+| `exploit_cve_2026_31431.py` | LPE | Flips the running user's UID to `0` in `/etc/passwd`'s page cache, then invokes `su` for a root shell |
+
+## Requirements
+
+- **Python 3.10+** — both scripts use `os.splice()`, which was introduced in Python 3.10
+- **Linux kernel with AF_ALG support** — the `algif_aead` module must be loadable (present on most default-configured distro kernels)
+- **No external packages** — the entire toolkit runs on the Python standard library
+
+<CardGroup cols={2}>
+  <Card title="Vulnerability summary" icon="triangle-exclamation" href="/vulnerability-summary">
+    Root cause, write primitive, affected kernel range, and disclosure timeline
+  </Card>
+  <Card title="Run the detector" icon="magnifying-glass" href="/detector">
+    Safely confirm whether your kernel is vulnerable without touching any system files
+  </Card>
+</CardGroup>
